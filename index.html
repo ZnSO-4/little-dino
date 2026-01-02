@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>小恐龙游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        .game-container {
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 800px;
+            width: 100%;
+        }
+
+        .game-header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .game-header h1 {
+            color: #333;
+            font-size: 32px;
+            margin-bottom: 10px;
+        }
+
+        .score {
+            font-size: 24px;
+            font-weight: bold;
+            color: #667eea;
+            margin-bottom: 20px;
+        }
+
+        .game-canvas-container {
+            position: relative;
+            background: #f7f7f7;
+            border: 3px solid #ddd;
+            border-radius: 10px;
+            overflow: hidden;
+            height: 200px;
+        }
+
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(to bottom, #87CEEB 0%, #87CEEB 60%, #f4a460 60%, #f4a460 100%);
+        }
+
+        .controls {
+            text-align: center;
+            margin-top: 20px;
+            color: #666;
+        }
+
+        .controls p {
+            margin: 5px 0;
+        }
+
+        .game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 30px 50px;
+            border-radius: 10px;
+            text-align: center;
+            display: none;
+        }
+
+        .game-over.show {
+            display: block;
+        }
+
+        .game-over h2 {
+            margin-bottom: 15px;
+            font-size: 32px;
+        }
+
+        .game-over p {
+            margin: 10px 0;
+            font-size: 18px;
+        }
+
+        .restart-btn {
+            margin-top: 20px;
+            padding: 12px 30px;
+            font-size: 18px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        .restart-btn:hover {
+            background: #5568d3;
+        }
+
+        .instructions {
+            text-align: center;
+            margin-top: 15px;
+            color: #888;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <div class="game-header">
+            <h1>🦖 小恐龙游戏</h1>
+            <div class="score">分数: <span id="score">0</span></div>
+        </div>
+        
+        <div class="game-canvas-container">
+            <canvas id="gameCanvas"></canvas>
+            <div class="game-over" id="gameOver">
+                <h2>游戏结束!</h2>
+                <p>最终分数: <span id="finalScore">0</span></p>
+                <button class="restart-btn" onclick="restartGame()">重新开始</button>
+            </div>
+        </div>
+
+        <div class="controls">
+            <p>按 <strong>空格键</strong> 或 <strong>↑</strong> 键跳跃</p>
+        </div>
+
+        <div class="instructions">
+            <p>避免碰到仙人掌！跳跃越高，分数越高！</p>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // 游戏状态（先声明变量）
+        let gameRunning = false;
+        let score = 0;
+        let gameSpeed = 4;
+        let gravity = 0.9;
+        let groundY; // 地面基准线，将在resizeCanvas中初始化
+
+        // 小恐龙对象
+        const dino = {
+            x: 50,
+            y: 0, // 将在初始化时设置
+            width: 44,
+            height: 47,
+            velocityY: 0,
+            jumpPower: -16,
+            isJumping: false,
+            color: '#535353'
+        };
+
+        // 障碍物数组
+        let obstacles = [];
+        let obstacleTimer = 0;
+        let obstacleInterval = 100;
+
+        // 云朵数组
+        let clouds = [];
+        
+        // 初始化云朵函数
+        function initClouds() {
+            clouds = [];
+            for (let i = 0; i < 3; i++) {
+                clouds.push({
+                    x: Math.random() * canvas.width,
+                    y: 30 + Math.random() * 50,
+                    width: 40 + Math.random() * 30,
+                    height: 20 + Math.random() * 15,
+                    speed: 0.5 + Math.random() * 0.5
+                });
+            }
+        }
+        
+        // 设置画布尺寸
+        function resizeCanvas() {
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+            // 初始化地面基准线和恐龙位置
+            groundY = canvas.height - 60;
+            dino.y = groundY - dino.height;
+        }
+        
+        // 初始化画布和位置
+        resizeCanvas();
+        initClouds();
+        window.addEventListener('resize', resizeCanvas);
+
+        // 绘制小恐龙（更精细的恐龙外观）
+        function drawDino() {
+            const x = dino.x;
+            const y = dino.y;
+            
+            ctx.fillStyle = '#535353';
+            ctx.strokeStyle = '#3d3d3d';
+            ctx.lineWidth = 1.5;
+            
+            // 尾巴（向后延伸）
+            ctx.beginPath();
+            ctx.moveTo(x - 3, y + 18);
+            ctx.lineTo(x - 12, y + 10);
+            ctx.lineTo(x - 8, y + 25);
+            ctx.lineTo(x - 3, y + 30);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            
+            // 身体（更大的椭圆形，更像恐龙身体）
+            ctx.beginPath();
+            ctx.ellipse(x + 22, y + 28, 20, 22, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            
+            // 腹部（稍浅的颜色）
+            ctx.fillStyle = '#6b6b6b';
+            ctx.beginPath();
+            ctx.ellipse(x + 22, y + 30, 16, 18, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#535353';
+            
+            // 头部（更大的头，稍微向前突出）
+            ctx.beginPath();
+            ctx.ellipse(x + 32, y + 15, 14, 13, -0.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            
+            // 嘴巴/鼻子
+            ctx.beginPath();
+            ctx.ellipse(x + 38, y + 14, 6, 5, -0.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            
+            // 眼睛（更大更明显）
+            ctx.fillStyle = 'white';
+            ctx.beginPath();
+            ctx.arc(x + 34, y + 12, 5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = 'black';
+            ctx.beginPath();
+            ctx.arc(x + 35, y + 12, 3, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // 眼睛高光
+            ctx.fillStyle = 'white';
+            ctx.beginPath();
+            ctx.arc(x + 35.5, y + 11.5, 1, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // 前腿（更粗）
+            ctx.fillStyle = '#535353';
+            ctx.fillRect(x + 12, y + 38, 10, 9);
+            ctx.strokeRect(x + 12, y + 38, 10, 9);
+            
+            // 后腿（跳跃时向上收）
+            if (!dino.isJumping) {
+                ctx.fillRect(x + 26, y + 38, 10, 9);
+                ctx.strokeRect(x + 26, y + 38, 10, 9);
+            } else {
+                ctx.fillRect(x + 26, y + 32, 10, 7);
+                ctx.strokeRect(x + 26, y + 32, 10, 7);
+            }
+            
+            // 脚趾（让脚更明显）
+            ctx.fillStyle = '#3d3d3d';
+            ctx.fillRect(x + 12, y + 47, 3, 2);
+            ctx.fillRect(x + 19, y + 47, 3, 2);
+            if (!dino.isJumping) {
+                ctx.fillRect(x + 26, y + 47, 3, 2);
+                ctx.fillRect(x + 33, y + 47, 3, 2);
+            }
+        }
+
+        // 绘制障碍物（仙人掌）
+        function drawObstacle(obs) {
+            ctx.fillStyle = '#2d5016';
+            // 主茎
+            ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+            // 小分支
+            ctx.fillRect(obs.x - 5, obs.y + 15, 10, 20);
+            ctx.fillRect(obs.x + obs.width - 5, obs.y + 10, 10, 15);
+        }
+
+        // 绘制地面
+        function drawGround() {
+            ctx.fillStyle = '#8B7355';
+            ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
+            
+            // 地面纹理
+            ctx.strokeStyle = '#6B5B3D';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < canvas.width; i += 20) {
+                ctx.beginPath();
+                ctx.moveTo(i, groundY);
+                ctx.lineTo(i + 10, groundY);
+                ctx.stroke();
+            }
+        }
+
+        // 绘制云朵
+        function drawClouds() {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            clouds.forEach(cloud => {
+                ctx.beginPath();
+                ctx.arc(cloud.x, cloud.y, cloud.width / 2, 0, Math.PI * 2);
+                ctx.arc(cloud.x + cloud.width / 2, cloud.y, cloud.height, 0, Math.PI * 2);
+                ctx.arc(cloud.x + cloud.width, cloud.y, cloud.width / 2, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        // 检测碰撞（使用更精确的碰撞盒，减少误判）
+        function checkCollision(rect1, rect2) {
+            // 为恐龙添加内边距（缩小碰撞盒，只检测核心区域）
+            const dinoPadding = 8;
+            const dinoBox = {
+                x: rect1.x + dinoPadding,
+                y: rect1.y + dinoPadding,
+                width: rect1.width - dinoPadding * 2,
+                height: rect1.height - dinoPadding * 2
+            };
+            
+            // 为仙人掌添加内边距
+            const obsPadding = 4;
+            const obsBox = {
+                x: rect2.x + obsPadding,
+                y: rect2.y + obsPadding,
+                width: rect2.width - obsPadding * 2,
+                height: rect2.height - obsPadding * 2
+            };
+            
+            return dinoBox.x < obsBox.x + obsBox.width &&
+                   dinoBox.x + dinoBox.width > obsBox.x &&
+                   dinoBox.y < obsBox.y + obsBox.height &&
+                   dinoBox.y + dinoBox.height > obsBox.y;
+        }
+
+        // 创建障碍物
+        function createObstacle() {
+            const height = 25 + Math.random() * 20; // 降低高度，确保可以跳过
+            obstacles.push({
+                x: canvas.width,
+                y: groundY - height, // 底部在地面上
+                width: 20,
+                height: height
+            });
+        }
+
+        // 跳跃
+        function jump() {
+            if (!dino.isJumping && gameRunning) {
+                dino.velocityY = dino.jumpPower;
+                dino.isJumping = true;
+            }
+        }
+
+        // 游戏更新
+        function update() {
+            if (!gameRunning) return;
+
+            // 更新小恐龙
+            dino.velocityY += gravity;
+            dino.y += dino.velocityY;
+
+            // 地面碰撞（恐龙的底部应该在地面上）
+            const dinoBottom = dino.y + dino.height;
+            if (dinoBottom >= groundY) {
+                dino.y = groundY - dino.height;
+                dino.velocityY = 0;
+                dino.isJumping = false;
+            }
+
+            // 更新障碍物（极度随机：突然密集突然稀疏）
+            obstacleTimer++;
+            
+            if (obstacleTimer > obstacleInterval) {
+                createObstacle();
+                obstacleTimer = 0;
+                
+                // 极度随机的间隔生成
+                const randomValue = Math.random();
+                const speedFactor = Math.max(25, 80 - Math.floor(gameSpeed * 1.5)); // 根据速度调整基础值
+                
+                if (randomValue < 0.25) {
+                    // 25%概率：极度密集（间隔非常短）
+                    obstacleInterval = 15 + Math.random() * 25; // 15-40帧，非常密集
+                } else if (randomValue < 0.5) {
+                    // 25%概率：密集（间隔短）
+                    obstacleInterval = 30 + Math.random() * (speedFactor * 0.4); // 30-基础值*0.4
+                } else if (randomValue < 0.75) {
+                    // 25%概率：中等间隔
+                    obstacleInterval = speedFactor * 0.6 + Math.random() * (speedFactor * 0.8);
+                } else {
+                    // 25%概率：极度稀疏（间隔非常长）
+                    obstacleInterval = speedFactor * 2 + Math.random() * (speedFactor * 2.5); // 很长间隔，给玩家喘息
+                }
+            }
+
+            // 根据分数增加游戏速度（每50分增加一次，更明显）
+            const newSpeed = 4 + Math.floor(score / 50) * 1.2;
+            if (newSpeed > gameSpeed) {
+                gameSpeed = newSpeed;
+                // 限制最大速度
+                if (gameSpeed > 18) gameSpeed = 18;
+            }
+            
+            obstacles.forEach((obs, index) => {
+                obs.x -= gameSpeed;
+                
+                // 检测碰撞
+                if (checkCollision(dino, obs)) {
+                    endGame();
+                }
+                
+                // 移除超出屏幕的障碍物
+                if (obs.x + obs.width < 0) {
+                    obstacles.splice(index, 1);
+                    score += 10;
+                    document.getElementById('score').textContent = score;
+                }
+            });
+
+            // 更新云朵
+            clouds.forEach(cloud => {
+                cloud.x -= cloud.speed;
+                if (cloud.x + cloud.width < 0) {
+                    cloud.x = canvas.width;
+                    cloud.y = 30 + Math.random() * 50;
+                }
+            });
+        }
+
+        // 游戏渲染
+        function render() {
+            // 清空画布
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // 绘制背景（已在CSS中设置，这里再画一次确保）
+            ctx.fillStyle = '#87CEEB';
+            ctx.fillRect(0, 0, canvas.width, groundY);
+            ctx.fillStyle = '#f4a460';
+            ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
+            
+            // 绘制云朵
+            drawClouds();
+            
+            // 绘制地面
+            drawGround();
+            
+            // 绘制小恐龙
+            drawDino();
+            
+            // 绘制障碍物
+            obstacles.forEach(obs => {
+                drawObstacle(obs);
+            });
+        }
+
+        // 游戏循环
+        function gameLoop() {
+            update();
+            render();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 开始游戏
+        function startGame() {
+            gameRunning = true;
+            score = 0;
+            gameSpeed = 4;
+            dino.y = groundY - dino.height; // 确保恐龙底部在地面上
+            dino.velocityY = 0;
+            dino.isJumping = false;
+            obstacles = [];
+            obstacleTimer = 0;
+            obstacleInterval = 100;
+            document.getElementById('score').textContent = '0';
+            document.getElementById('gameOver').classList.remove('show');
+        }
+
+        // 结束游戏
+        function endGame() {
+            gameRunning = false;
+            const gameOver = document.getElementById('gameOver');
+            // 恢复游戏结束界面的HTML内容（包含重新开始按钮）
+            gameOver.innerHTML = `
+                <h2>游戏结束!</h2>
+                <p>最终分数: <span id="finalScore">${score}</span></p>
+                <button class="restart-btn" onclick="restartGame()">重新开始</button>
+            `;
+            gameOver.classList.add('show');
+        }
+
+        // 重新开始游戏
+        function restartGame() {
+            startGame();
+        }
+        
+        // 确保函数在全局作用域中可用（供HTML onclick使用）
+        window.startGame = startGame;
+        window.restartGame = restartGame;
+
+        // 键盘事件
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (!gameRunning) {
+                    startGame();
+                } else {
+                    jump();
+                }
+            }
+        });
+
+        // 鼠标/触摸事件（点击开始游戏或跳跃）
+        canvas.addEventListener('click', () => {
+            if (!gameRunning) {
+                startGame();
+            } else {
+                jump();
+            }
+        });
+
+        // 初始渲染
+        render();
+        
+        // 启动游戏循环
+        gameLoop();
+
+        // 显示开始提示
+        setTimeout(() => {
+            if (!gameRunning) {
+                const gameOver = document.getElementById('gameOver');
+                gameOver.innerHTML = `
+                    <h2>准备开始!</h2>
+                    <p>按空格键或点击开始游戏</p>
+                    <button class="restart-btn" onclick="startGame()">开始游戏</button>
+                `;
+                gameOver.classList.add('show');
+            }
+        }, 100);
+    </script>
+</body>
+</html>
